@@ -64,6 +64,27 @@ struct CalendarEvent: Codable, Hashable, Identifiable {
 }
 
 extension CalendarEvent {
+    /// Events that overlap a recording from `start` to `end` (with some slack), most overlap first.
+    static func overlapping(_ events: [CalendarEvent], start: Date, end: Date, slack: TimeInterval = 10 * 60) -> [CalendarEvent] {
+        func overlap(_ e: CalendarEvent) -> TimeInterval {
+            min(e.end, end).timeIntervalSince(max(e.start, start))
+        }
+        return events
+            .filter { $0.start < end.addingTimeInterval(slack) && $0.end > start.addingTimeInterval(-slack) }
+            .sorted { a, b in
+                if a.isCall != b.isCall { return a.isCall }
+                return overlap(a) > overlap(b)
+            }
+    }
+
+    /// Case and accent insensitive match on the title and attendee names and emails.
+    func matches(_ query: String) -> Bool {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return true }
+        let haystack = ([title] + attendees.flatMap { [$0.name, $0.email ?? ""] }).joined(separator: " ")
+        return words.allSatisfy { haystack.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    }
+
     /// Email addresses of everyone except the user, without duplicates.
     var otherEmails: [String] {
         var seen = Set<String>()

@@ -455,6 +455,27 @@ private func seg(_ start: Double, _ end: Double, _ speaker: String, _ text: Stri
         #expect(CalendarEvent.current(in: [later], at: now) == nil)
     }
 
+    @Test func overlappingRanksCallsThenMostOverlap() {
+        let now = Date()
+        let focus = event("Focus", start: -60, end: 120, now: now)
+        let short = event("Short", start: 50, end: 55, others: 1, now: now)
+        let main = event("Main", start: 0, end: 60, link: true, now: now)
+        let far = event("Far", start: 200, end: 230, link: true, now: now)
+        let found = CalendarEvent.overlapping([focus, short, main, far], start: now, end: now.addingTimeInterval(3600))
+        #expect(found.map(\.title) == ["Main", "Short", "Focus"])
+    }
+
+    @Test func searchMatchesTitleAndAttendees() {
+        let e = CalendarEvent(itemID: "a", title: "Kundentermin Müller", start: Date(), end: Date(), attendees: [
+            CalendarAttendee(name: "Anna Berger", email: "anna@firma.at"),
+        ])
+        #expect(e.matches("muller"))
+        #expect(e.matches("anna termin"))
+        #expect(e.matches("firma.at"))
+        #expect(!e.matches("anna weekly"))
+        #expect(e.matches("  "))
+    }
+
     @Test func remindersOnlyForCallsInWindow() {
         let now = Date()
         let soon = event("Soon", start: 0.5, end: 30, others: 1, now: now)

@@ -66,10 +66,19 @@ final class CalendarService {
         CalendarEvent.current(in: events(from: now.addingTimeInterval(-12 * 3600), to: now.addingTimeInterval(3600)), at: now)
     }
 
-    /// Events around a meeting, for linking it by hand.
-    func events(near meeting: Meeting) -> [CalendarEvent] {
-        let end = meeting.createdAt.addingTimeInterval(max(meeting.duration, 60))
-        return events(from: meeting.createdAt.addingTimeInterval(-3 * 3600), to: end.addingTimeInterval(3 * 3600))
+    /// All timed events on the day of `date`, for linking a meeting by hand.
+    func events(onDayOf date: Date) -> [CalendarEvent] {
+        let start = Calendar.current.startOfDay(for: date)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+        return events(from: start, to: end)
+    }
+
+    /// Events matching `query` within two weeks of `date`, closest first.
+    func search(_ query: String, around date: Date) -> [CalendarEvent] {
+        let range: TimeInterval = 14 * 86400
+        return events(from: date.addingTimeInterval(-range), to: date.addingTimeInterval(range))
+            .filter { $0.matches(query) }
+            .sorted { abs($0.start.timeIntervalSince(date)) < abs($1.start.timeIntervalSince(date)) }
     }
 
     // MARK: - Mapping

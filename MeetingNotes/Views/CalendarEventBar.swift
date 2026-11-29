@@ -1,73 +1,192 @@
 import SwiftUI
 
-/// Under the meeting title: the linked calendar event with its attendees, or a menu to link one.
+/// Under the meeting title: the linked calendar event with its attendees, or a calendar button to link one.
 struct CalendarEventBar: View {
     @Environment(AppState.self) private var state
     let meeting: Meeting
+    @State private var picking = false
 
     var body: some View {
-        if let event = meeting.calendarEvent {
-            HStack(spacing: 8) {
-                Menu {
-                    if let url = event.calendarURL {
-                        Button("Open in Calendar") { NSWorkspace.shared.open(url) }
-                    }
-                    if let url = event.joinURL {
-                        Button("Open Call Link") { NSWorkspace.shared.open(url) }
-                    }
-                    if !event.attendees.isEmpty {
-                        Button("Copy Attendees") {
-                            state.copyToClipboard(event.attendees.map { a in
-                                a.email.map { "\(a.name) <\($0)>" } ?? a.name
-                            }.joined(separator: "\n"))
+        Group {
+            if let event = meeting.calendarEvent {
+                HStack(spacing: 8) {
+                    Menu {
+                        if let url = event.calendarURL {
+                            Button("Open in Calendar") { NSWorkspace.shared.open(url) }
                         }
+                        if let url = event.joinURL {
+                            Button("Open Call Link") { NSWorkspace.shared.open(url) }
+                        }
+                        if !event.attendees.isEmpty {
+                            Button("Copy Attendees") {
+                                state.copyToClipboard(event.attendees.map { a in
+                                    a.email.map { "\(a.name) <\($0)>" } ?? a.name
+                                }.joined(separator: "\n"))
+                            }
+                        }
+                        Divider()
+                        Button("Link Another Appointment…") { picking = true }
+                        Button("Unlink Appointment") { state.linkEvent(nil, to: meeting.id) }
+                    } label: {
+                        Label(event.title, systemImage: "calendar")
                     }
-                    Divider()
-                    LinkEventMenu(meeting: meeting, title: "Link Another Event")
-                    Button("Unlink Event") { state.linkEvent(nil, to: meeting.id) }
-                } label: {
-                    Label(event.title, systemImage: "calendar")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("\(event.start.formatted(date: .abbreviated, time: .shortened)) to \(event.end.formatted(date: .omitted, time: .shortened))\(event.calendarName.map { " · \($0)" } ?? "")")
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("\(event.start.formatted(date: .abbreviated, time: .shortened)) to \(event.end.formatted(date: .omitted, time: .shortened))\(event.calendarName.map { " · \($0)" } ?? "")")
 
-                if !event.attendees.isEmpty {
-                    AttendeeList(attendees: event.attendees)
+                    if !event.attendees.isEmpty {
+                        AttendeeList(attendees: event.attendees)
+                    }
                 }
-            }
-            .font(.callout)
-        } else if state.calendar.isActive {
-            LinkEventMenu(meeting: meeting, title: "Link Calendar Event")
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .font(.callout)
+            } else {
+                Button { picking = true } label: {
+                    Label("Link Appointment", systemImage: "calendar.badge.plus")
+                }
+                .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
+                .help("Attach this meeting to a calendar appointment")
+            }
+        }
+        .font(.callout)
+        .popover(isPresented: $picking, arrowEdge: .bottom) {
+            EventPicker(meeting: meeting) { picking = false }
+                .environment(state)
         }
     }
 }
 
-/// Events around the meeting's time. Fetched when the menu opens.
-private struct LinkEventMenu: View {
+/// Picks a calendar event for a meeting: any day, with search. Events during the recording come first.
+private struct EventPicker: View {
     @Environment(AppState.self) private var state
     let meeting: Meeting
-    let title: String
+    let done: () -> Void
+
+    @State private var day = Date()
+    @State private var query = ""
 
     var body: some View {
-        Menu {
-            let events = state.calendar.events(near: meeting)
-            if events.isEmpty {
-                Text("No events around this time")
+        VStack(alignment: .leading, spacing: 10) {
+            if state.calendar.isActive {
+                picker
+            } else {
+                setup
             }
-            ForEach(events) { event in
-                Button("\(event.start.formatted(date: .omitted, time: .shortened))  \(event.title)") {
-                    state.linkEvent(event, to: meeting.id)
-                }
-                .disabled(event.id == meeting.calendarEvent?.id)
-            }
-        } label: {
-            Label(title, systemImage: "calendar.badge.plus")
         }
+        .padding(14)
+        .frame(width: 360)
+        .onAppear { day = meeting.createdAt }
+    }
+
+    // MARK: - Calendar off
+
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Calendar is off").font(.headline)
+            Text("Turn it on to attach meetings to your appointments.")
+                .foregroundStyle(.secondary)
+            if state.calendar.access == .denied {
+                Button("Open Privacy Settings") { state.calendar.openPrivacySettings() }
+            } else {
+                Button("Turn On Calendar") { Task { await state.enableCalendar() } }
+            }
+        }
+        .font(.callout)
+    }
+
+    // MARK: - Picker
+
+    private var picker: some View {
+        let _ = state.calendar.revision
+        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        let events = searching
+            ? state.calendar.search(query, around: meeting.createdAt)
+            : state.calendar.events(onDayOf: day)
+        let end = meeting.createdAt.addingTimeInterval(max(meeting.duration, 60))
+        let suggested = searching ? [] : CalendarEvent.overlapping(events, start: meeting.createdAt, end: end)
+        let rest = events.filter { e in !suggested.contains { $0.id == e.id } }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            TextField("Search appointments", text: $query)
+                .textFieldStyle(.roundedBorder)
+
+            if !searching {
+                HStack(spacing: 6) {
+                    Button { shift(-1) } label: { Image(systemName: "chevron.left") }
+                    DatePicker("", selection: $day, displayedComponents: .date)
+                        .labelsHidden()
+                        .datePickerStyle(.field)
+                    Button { shift(1) } label: { Image(systemName: "chevron.right") }
+                    Spacer()
+                    if !Calendar.current.isDate(day, inSameDayAs: meeting.createdAt) {
+                        Button("Meeting Day") { day = meeting.createdAt }
+                    }
+                }
+                .buttonStyle(.borderless)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    if events.isEmpty {
+                        Text(searching ? "No matching appointments" : "No appointments on this day")
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
+                    }
+                    if !suggested.isEmpty {
+                        section("During this recording")
+                        ForEach(suggested) { row($0, showDate: false) }
+                        if !rest.isEmpty { section("Other appointments") }
+                    }
+                    ForEach(rest) { row($0, showDate: searching) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 320)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func shift(_ days: Int) {
+        day = Calendar.current.date(byAdding: .day, value: days, to: day) ?? day
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 6)
+    }
+
+    private func row(_ event: CalendarEvent, showDate: Bool) -> some View {
+        let linked = event.id == meeting.calendarEvent?.id
+        return Button {
+            state.linkEvent(event, to: meeting.id)
+            done()
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(showDate
+                     ? event.start.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+                     : event.start.formatted(date: .omitted, time: .shortened))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: showDate ? 96 : 52, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(event.title).lineLimit(1)
+                    if !event.others.isEmpty {
+                        Text(event.others.map(\.name).joined(separator: ", "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if linked { Image(systemName: "checkmark").foregroundStyle(.tint) }
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(linked)
     }
 }
 
