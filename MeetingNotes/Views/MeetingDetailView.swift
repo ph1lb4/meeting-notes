@@ -51,6 +51,9 @@ struct MeetingDetailView: View {
             HStack(spacing: 12) {
                 statusLine(meeting)
                 Spacer()
+                if !isTranscribing {
+                    DocumentExportMenu(meeting: meeting)
+                }
                 Picker("", selection: $tab) {
                     ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
                 }

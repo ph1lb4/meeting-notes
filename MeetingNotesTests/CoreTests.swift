@@ -530,3 +530,52 @@ private func seg(_ start: Double, _ end: Double, _ speaker: String, _ text: Stri
         #expect(s.contains("1%2B1"))
     }
 }
+
+@Suite struct MeetingDocumentTests {
+    private func meeting() -> Meeting {
+        var m = Meeting(title: "Kickoff: Q1/Q2", createdAt: Date(timeIntervalSince1970: 1_800_000_000), folderName: "f")
+        m.segments = [
+            TranscriptSegment(start: 0, end: 2, speaker: "me", text: "Hello"),
+            TranscriptSegment(start: 2, end: 4, speaker: "me", text: "there"),
+            TranscriptSegment(start: 5, end: 6, speaker: "them", text: "Hi"),
+        ]
+        m.duration = 120
+        return m
+    }
+
+    @Test func contentPicksSections() {
+        let m = meeting()
+        let all = MeetingDocument.markdown(for: m, summary: "## Summary\n\nGood call.", content: .all)
+        #expect(all.hasPrefix("# Kickoff: Q1/Q2\n\n**Date:**"))
+        #expect(all.contains("Good call."))
+        #expect(all.contains("## Transcript"))
+        #expect(all.contains("Hello there"))
+
+        let summary = MeetingDocument.markdown(for: m, summary: "## Summary\n\nGood call.", content: .summary)
+        #expect(summary.contains("Good call."))
+        #expect(!summary.contains("## Transcript"))
+
+        let transcript = MeetingDocument.markdown(for: m, summary: "## Summary\n\nGood call.", content: .transcript)
+        #expect(!transcript.contains("Good call."))
+        #expect(transcript.contains("## Transcript"))
+    }
+
+    @Test func fileNameIsSafe() {
+        let name = MeetingDocument.fileName(for: meeting())
+        #expect(!name.contains("/") && !name.contains(":"))
+        #expect(name.hasSuffix("Kickoff- Q1-Q2"))
+    }
+
+    @Test func htmlRendersBlocksAndEscapes() {
+        let md = "# T\n\n## Action items\n\n- [ ] **Anna:** send <deck>\n- [x] done\n- top\n  - nested\n\nSee [docs](https://example.com) and *this*."
+        let html = MeetingDocument.html(fromMarkdown: md, title: "T")
+        #expect(html.contains("<h1>T</h1>"))
+        #expect(html.contains("<h2>Action items</h2>"))
+        #expect(html.contains("<p class=\"todo\">&#9744; <b>Anna:</b> send &lt;deck&gt;</p>"))
+        #expect(html.contains("&#9745; done"))
+        #expect(html.contains("<li>top</li>\n<ul>\n<li>nested</li>\n</ul>\n</ul>"))
+        #expect(html.contains("<a href=\"https://example.com\">docs</a>"))
+        #expect(html.contains("<i>this</i>"))
+        #expect(html.components(separatedBy: "<ul>").count == html.components(separatedBy: "</ul>").count)
+    }
+}
