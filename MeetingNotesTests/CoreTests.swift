@@ -192,6 +192,20 @@ private func seg(_ start: Double, _ end: Double, _ speaker: String, _ text: Stri
         #expect(kept.map(\.start) == [15, 11, 100])
     }
 
+    @Test func removesEchoSpanningSeveralCallLines() {
+        let call = [
+            seg(20, 22, "s1", "We have forty thousand euros"),
+            seg(22, 24, "s1", "for this quarter and"),
+            seg(24, 27, "s1", "the rest goes into marketing next year"),
+        ]
+        let mic = [
+            seg(20.3, 27.1, "me", "we have forty thousand euros for this quarter and the rest goes into marketing"), // echo
+            seg(28, 31, "me", "Okay, then let us start with the website first"),
+        ]
+        let kept = TranscriptionEngine.removeEcho(mic: mic, call: call)
+        #expect(kept.map(\.start) == [28])
+    }
+
     @Test func relabelsSpeakersByFirstAppearance() {
         let out = TranscriptionEngine.relabelSpeakers([
             seg(0, 1, "raw7", "a"), seg(1, 2, "me", "b"), seg(2, 3, "raw2", "c"), seg(3, 4, "raw7", "d"),
