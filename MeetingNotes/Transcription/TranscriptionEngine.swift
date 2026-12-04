@@ -321,16 +321,16 @@ final class TranscriptionEngine: @unchecked Sendable {
     }
 
     /// Drops mic lines that are just the call audio leaking from the speakers.
+    /// Whisper splits the two tracks differently, so one echoed mic line often spans several call lines.
+    /// Compare against the words of all call lines around it, not one at a time.
     static func removeEcho(mic: [TranscriptSegment], call: [TranscriptSegment]) -> [TranscriptSegment] {
         mic.filter { m in
             let mWords = Set(HallucinationFilter.words(m.text))
             guard mWords.count >= 3 else { return true }
-            for c in call where c.end > m.start - 1 && c.start < m.end + 1 {
-                let cWords = Set(HallucinationFilter.words(c.text))
-                let overlap = Double(mWords.intersection(cWords).count) / Double(mWords.count)
-                if overlap > 0.6 { return false }
-            }
-            return true
+            let cWords = Set(call.filter { $0.end > m.start - 1 && $0.start < m.end + 1 }
+                .flatMap { HallucinationFilter.words($0.text) })
+            let overlap = Double(mWords.intersection(cWords).count) / Double(mWords.count)
+            return overlap <= 0.6
         }
     }
 }
