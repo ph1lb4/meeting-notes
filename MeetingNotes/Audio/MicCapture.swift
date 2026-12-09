@@ -45,7 +45,9 @@ final class MicCapture {
         ) { [weak self] note in
             guard let self else { return }
             let sender = note.object as AnyObject?
-            self.queue.async {
+            // The engine stops itself and rebuilds its graph when it posts this. Touching it
+            // right away races that rebuild (crash in AVAudioEngine stop), so wait a moment.
+            self.queue.asyncAfter(deadline: .now() + 0.3) {
                 guard sender === self.engine else { return }
                 self.generation += 1
                 self.restart(generation: self.generation)
@@ -87,8 +89,10 @@ final class MicCapture {
     }
 
     /// Runs on `queue`.
+    /// Only stops a running engine. After a configuration change the engine has already stopped
+    /// itself, and calling stop on it can hit a half rebuilt graph and crash.
     private func tearDown() {
-        engine.stop()
+        if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
     }
 
