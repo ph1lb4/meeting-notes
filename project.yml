@@ -39,8 +39,8 @@ targets:
       properties:
         CFBundleName: Meeting Notes
         CFBundleDisplayName: Meeting Notes
-        CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "0.4.1"
+        CFBundleVersion: "9"
         LSApplicationCategoryType: public.app-category.productivity
         NSMicrophoneUsageDescription: Meeting Notes listens to your microphone to transcribe what you say in meetings.
         NSAudioCaptureUsageDescription: Meeting Notes captures call audio from apps like Zoom, Teams or Meet to transcribe the other participants.
